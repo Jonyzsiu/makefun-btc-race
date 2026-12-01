@@ -29,7 +29,11 @@
 #     1 bp instead of the ~13 bps a single $1,000 order pays. It holds
 #     through downtrends (selling on every SMA flip churned away the drift
 #     in testing) and only trims on take-profit: when the position is up
-#     120 bps from its volume-weighted entry, sell a sixth.
+#     120 bps from its volume-weighted entry, sell a sixth -- but only once
+#     a sixth clears the $100 minimum notional; below that the position is
+#     held, since dumping a small winner to take profit forfeits the drift
+#     and pays re-entry costs to rebuild it (revised 2026-12-01 after the
+#     first grade-local run).
 #   FUEL (the trade-count engine, $150 a leg, cash reserve kept free): two
 #     entries share one fuel slot. (1) Dip-bounce: after a sharp drop
 #     (5-bar < -30 bps or 10-bar < -50 bps) buy $150, exit at +40 bps,
@@ -155,14 +159,15 @@ class Bot:
         target = equity * CORE_FRAC_BPS // 10000 if up else pos_val
         n_core = 0
         # Take-profit tranche: up 120 bps from the volume-weighted entry,
-        # sell a sixth of the core position.
+        # sell a sixth of the core position. A sixth below the $100 minimum
+        # notional is held, not dumped: liquidating a small winning position
+        # to take profit forfeits the drift and pays re-entry costs to
+        # rebuild it, so the trim only fires once a sixth clears $100.
         if self.core_qty and self.core_entry and bps(cur, self.core_entry) >= TAKE_PROFIT_BPS:
             q = self.core_qty // TAKE_PROFIT_FRAC
             if q and q * cur // 10**7 >= 100 * USDC_RAW:
                 orders.append(("sell", q, "core"))
-            else:
-                orders.append(("sell", self.core_qty, "core"))
-            n_core = 1
+                n_core = 1
         # Accumulate toward the target in $100 tranches, keeping the fuel
         # reserve in cash so a fuel scalp can always trade.
         while n_core < MAX_TRANCHES_PER_BAR and pos_val < target:
